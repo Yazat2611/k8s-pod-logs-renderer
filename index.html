@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LogScope — K8s Log Viewer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Berkeley+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+
+    <!-- UPLOAD SCREEN -->
+    <div id="uploadScreen" class="upload-screen">
+      <div class="upload-inner">
+        <div class="upload-logo">
+          <span class="logo-icon">&#11041;</span>
+          <span class="logo-text">LogScope</span>
+        </div>
+        <h1 class="upload-title">Drop your pod log files</h1>
+        <p class="upload-sub">Multiple files merge by timestamp &middot; parsed locally, never uploaded</p>
+        <label class="drop-zone" id="dropZone" for="logFile">
+          <div class="drop-icon">&#8595;</div>
+          <div class="drop-label">Drag &amp; drop or <u>browse files</u></div>
+        </label>
+        <input id="logFile" type="file" accept=".log,.txt,.json,.ndjson,.out" multiple />
+        <div id="recentFiles" class="recent-files"></div>
+        <div id="uploadProgress" class="upload-progress hidden">
+          <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+          <span id="progressLabel">Parsing&hellip;</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="appScreen" class="app-screen hidden">
+
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="logo-icon sm">&#11041;</span>
+          <span class="logo-text sm">LogScope</span>
+          <span class="file-badge" id="fileBadge">&mdash;</span>
+        </div>
+        <div class="topbar-stats">
+          <div class="tstat"><span id="statTotal">0</span><label>total</label></div>
+          <div class="tstat"><span id="statFiltered">0</span><label>shown</label></div>
+          <div class="tstat err"><span id="statErrors">0</span><label>errors</label></div>
+          <div class="tstat warn"><span id="statWarns">0</span><label>warns</label></div>
+        </div>
+        <div class="topbar-right">
+          <button class="btn-ghost" id="viewsBtn">&#9733; Views</button>
+          <button class="btn-ghost" id="exportBtn">&#8681; Export</button>
+          <button class="btn-ghost" id="addFileBtn">+ Add file</button>
+          <button class="btn-ghost" id="newFileBtn">&#8617; New</button>
+        </div>
+      </header>
+
+      <!-- FILTER BAR -->
+      <div class="filterbar" id="filterbar">
+        <div class="search-wrap">
+          <span class="search-icon">&#8981;</span>
+          <input id="searchInput" type="text" placeholder="Search&hellip;  try level:ERROR service:dia" autocomplete="off" spellcheck="false" />
+          <button id="regexToggle" class="regex-toggle" title="Toggle regex mode">.*</button>
+        </div>
+        <div class="level-btns">
+          <button class="lvl-btn active" data-level="ALL">ALL</button>
+          <button class="lvl-btn" data-level="ERROR">ERROR</button>
+          <button class="lvl-btn" data-level="WARN">WARN</button>
+          <button class="lvl-btn" data-level="INFO">INFO</button>
+          <button class="lvl-btn" data-level="DEBUG">DEBUG</button>
+        </div>
+        <button class="toggle-btn" id="collapseToggle" title="Collapse identical consecutive lines">&#8801; Collapse</button>
+        <button class="toggle-btn" id="columnsBtn" title="Customize columns">&#9776; Columns</button>
+        <div class="chips-wrap" id="chipsWrap"></div>
+        <button class="btn-ghost sm" id="clearAllFilters" style="display:none">Clear all</button>
+      </div>
+
+      <!-- HISTOGRAM -->
+      <div class="histogram-wrap" id="histogramWrap">
+        <canvas id="histogram"></canvas>
+        <div id="histTooltip" class="hist-tooltip hidden"></div>
+        <div id="histSelection" class="hist-selection hidden"></div>
+      </div>
+
+      <!-- CONTEXT BANNER -->
+      <div id="contextBanner" class="context-banner hidden">
+        <span id="contextBannerText">Showing context</span>
+        <button class="btn-ghost sm" id="exitContextBtn">&#10005; Exit context &mdash; back to filtered</button>
+      </div>
+
+      <!-- BODY: SIDEBAR + TABLE -->
+      <div class="body-layout">
+        <aside class="sidebar" id="sidebar">
+          <div class="sidebar-header">
+            <span>Fields</span>
+            <span class="field-count" id="fieldCount">0</span>
+          </div>
+          <div class="field-list" id="fieldList"></div>
+        </aside>
+
+        <div class="table-area">
+          <div class="table-header" id="tableHeader"></div>
+          <div class="list-viewport" id="listViewport">
+            <div id="spacerTop" class="spacer"></div>
+            <div id="rows" class="rows"></div>
+            <div id="spacerBottom" class="spacer"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- DETAIL PANEL -->
+    <div id="sheetBackdrop" class="sheet-backdrop"></div>
+    <aside id="entrySheet" class="side-sheet" aria-hidden="true">
+      <header class="sheet-header">
+        <div class="sheet-title-row">
+          <span class="sheet-title">Entry Detail</span>
+          <div class="sheet-actions">
+            <button id="contextBtn" class="btn-ghost sm" title="Show surrounding lines">&#8597; Context</button>
+            <button id="closeSheetBtn" class="close-btn" aria-label="Close">&#10005;</button>
+          </div>
+        </div>
+        <div class="sheet-meta" id="sheetMeta"></div>
+      </header>
+      <div class="sheet-body">
+        <div class="sheet-fields" id="sheetFields"></div>
+      </div>
+    </aside>
+
+    <!-- COLUMNS MENU -->
+    <div id="columnsMenu" class="popover hidden">
+      <div class="popover-header">Table columns</div>
+      <div class="popover-body" id="columnsMenuBody"></div>
+    </div>
+
+    <!-- EXPORT MENU -->
+    <div id="exportMenu" class="popover hidden">
+      <div class="popover-header">Export filtered (<span id="exportCount">0</span> lines)</div>
+      <div class="popover-body">
+        <button class="popover-item" id="exportCopyRaw">Copy raw lines</button>
+        <button class="popover-item" id="exportCopyJson">Copy as JSON array</button>
+        <button class="popover-item" id="exportDownload">Download .log file</button>
+      </div>
+    </div>
+
+    <!-- VIEWS MENU -->
+    <div id="viewsMenu" class="popover hidden">
+      <div class="popover-header">Saved views</div>
+      <div class="popover-body" id="viewsMenuBody">
+        <div class="views-save-row">
+          <input id="viewNameInput" type="text" placeholder="Name this view&hellip;" />
+          <button class="popover-item compact" id="saveViewBtn">Save current</button>
+        </div>
+        <div id="viewsList"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
